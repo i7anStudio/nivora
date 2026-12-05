@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 👤 Project Creator — i7anStudio
+    url: https://github.com/i7anStudio
+    about: ดูโปรเจกต์อื่นๆ และข้อมูลผู้ริเริ่มพัฒนา Nivora
+  - name: 🔒 Report a Security Vulnerability
+    url: https://github.com/i7anStudio/nivora/security/advisories/new
+    about: แจ้งช่องโหว่ด้านความปลอดภัยแบบส่วนตัวตามที่ระบุใน SECURITY.md

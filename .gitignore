@@ -1,0 +1,20 @@
+# Rust build artifacts
+/target/
+/nivora.exe
+/Nivora.lnk
+
+# Packaged installers & archives
+/dist/
+
+# Portable / local runtime data
+/data/
+/htdocs/
+portable.txt
+
+# Bundled large server binaries (too large for Git commits; attach Full ZIP/Setup to GitHub Releases)
+/Apache24/
+/php/
+/mysql/
+/phpmyadmin/
+/stacks/*
+!/stacks/.gitkeep

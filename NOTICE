@@ -1,0 +1,15 @@
+Nivora — Local Web Development Server Manager
+Copyright (c) 2026 i7anStudio (https://github.com/i7anStudio)
+
+Project Origin & Attribution Notice
+===================================
+Nivora was initiated, architected, and originally developed by i7anStudio:
+  - GitHub Profile:    https://github.com/i7anStudio
+  - Official Repo:     https://github.com/i7anStudio/nivora
+
+If you use, redistribute, fork, package, or build derivative works upon Nivora:
+  1. You must retain the copyright notice in `LICENSE` ("Copyright (c) 2026 i7anStudio")
+     and include this `NOTICE` file in all copies or substantial portions of the software.
+  2. If you distribute a modified version or fork, please clearly indicate any changes
+     made while keeping visible credit to **i7anStudio** as the original creator of Nivora
+     in your documentation and About screen.

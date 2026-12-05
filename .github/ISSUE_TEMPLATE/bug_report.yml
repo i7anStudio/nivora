@@ -1,0 +1,41 @@
+name: 🐛 Bug Report / แจ้งปัญหาการใช้งาน
+description: แจ้งข้อผิดพลาดหรือปัญหาที่พบในการใช้งาน Nivora / Report a bug or unexpected behavior
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ขอบคุณที่ช่วยแจ้งปัญหาเพื่อพัฒนา **Nivora** ให้ดียิ่งขึ้น! กรุณากรอกรายละเอียดด้านล่างให้ครบถ้วนครับ
+  - type: textarea
+    id: description
+    attributes:
+      label: อาการที่พบ / Bug Description
+      description: อธิบายปัญหาที่เกิดขึ้นอย่างชัดเจน
+      placeholder: เช่น กดปุ่ม Start servers แล้ว Apache ขึ้นข้อผิดพลาดพอร์ตซ้ำ...
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: ขั้นตอนการทำซ้ำ / Steps to Reproduce
+      placeholder: |
+        1. เปิดโปรแกรม Nivora
+        2. ไปที่แท็บ ...
+        3. กดปุ่ม ...
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: สภาพแวดล้อม / Environment
+      description: ระบุรุ่น Windows, รุ่น Nivora และเวอร์ชัน Apache / PHP / MySQL ที่ใช้
+      placeholder: "Windows 11 24H2, Nivora v0.1.0, Apache 2.4.71, PHP 8.6.0, MySQL 26.10.0"
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: ข้อความจากแท็บ Logs (ถ้ามี)
+      render: text
+      placeholder: วางข้อความ Error จากแท็บ 📄 ล็อก (Logs) ที่นี่

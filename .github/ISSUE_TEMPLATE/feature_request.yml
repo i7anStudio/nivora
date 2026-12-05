@@ -1,0 +1,20 @@
+name: ✨ Feature Request / เสนอแนะฟีเจอร์ใหม่
+description: เสนอไอเดียหรือความสามารถใหม่ให้กับโปรเจกต์ Nivora / Suggest an enhancement or new feature
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: ปัญหาหรือความต้องการ / Problem or Use Case
+      description: ฟีเจอร์นี้จะช่วยให้การทำงานสะดวกขึ้นอย่างไร?
+      placeholder: เช่น อยากให้รองรับ Nginx หรือ MariaDB เพิ่มเติม...
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: รูปแบบการทำงานที่เสนอ / Proposed Solution
+      description: อธิบายหน้าตาหรือการทำงานที่คุณคาดหวัง
+    validations:
+      required: true
