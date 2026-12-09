@@ -96,6 +96,12 @@ pub fn port_open(port: u16) -> bool {
     .is_ok()
 }
 
+/// True when `127.0.0.1:port` is already bound (checks via `bind` without opening
+/// and dropping an empty TCP connection into single-connection FastCGI workers).
+pub fn port_bound_loopback(port: u16) -> bool {
+    TcpListener::bind(("127.0.0.1", port)).is_err()
+}
+
 /// Last `max_bytes` of a text file (lossy UTF-8).
 pub fn tail_file(path: &std::path::Path, max_bytes: u64) -> String {
     use std::io::{Read, Seek, SeekFrom};

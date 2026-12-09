@@ -45,7 +45,7 @@ New-Item -ItemType Directory -Force -Path $Dist | Out-Null
 # 1. Lite package (app + empty stacks layout)
 $LiteStage = "$Dist\stage-lite\Nivora"
 if (Test-Path "$Dist\stage-lite") { Remove-Item -Recurse -Force "$Dist\stage-lite" }
-New-Item -ItemType Directory -Force -Path "$LiteStage\stacks\apache", "$LiteStage\stacks\php", "$LiteStage\stacks\mysql" | Out-Null
+New-Item -ItemType Directory -Force -Path "$LiteStage\stacks\apache", "$LiteStage\stacks\php", "$LiteStage\stacks\mysql", "$LiteStage\stacks\python" | Out-Null
 Copy-Item $Exe "$LiteStage\nivora.exe"
 Copy-Item "$Root\README.md", "$Root\LICENSE", "$Root\NOTICE" $LiteStage -ErrorAction SilentlyContinue
 Copy-Item "$Root\scripts\Install-Nivora.bat", "$Root\scripts\Uninstall-Nivora.bat" $LiteStage
@@ -60,7 +60,7 @@ Remove-Item -Recurse -Force "$Dist\stage-lite"
 if (-not $SkipStacks -and ((Test-Path "$Root\Apache24") -or (Test-Path "$Root\php") -or (Test-Path "$Root\mysql"))) {
     $FullStage = "$Dist\stage-full\Nivora"
     if (Test-Path "$Dist\stage-full") { Remove-Item -Recurse -Force "$Dist\stage-full" }
-    New-Item -ItemType Directory -Force -Path "$FullStage\stacks\apache", "$FullStage\stacks\php", "$FullStage\stacks\mysql" | Out-Null
+    New-Item -ItemType Directory -Force -Path "$FullStage\stacks\apache", "$FullStage\stacks\php", "$FullStage\stacks\mysql", "$FullStage\stacks\python" | Out-Null
     Copy-Item $Exe "$FullStage\nivora.exe"
     Copy-Item "$Root\README.md", "$Root\LICENSE", "$Root\NOTICE" $FullStage -ErrorAction SilentlyContinue
     Copy-Item "$Root\scripts\Install-Nivora.bat", "$Root\scripts\Uninstall-Nivora.bat" $FullStage

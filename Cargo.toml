@@ -1,6 +1,6 @@
 [package]
 name = "nivora"
-version = "0.1.0"
+version = "0.5.0"
 edition = "2021"
 authors = ["i7anStudio <https://github.com/i7anStudio>"]
 description = "Nivora - local web development server manager (Apache, PHP, MySQL, phpMyAdmin) for Windows, created by i7anStudio"

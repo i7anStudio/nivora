@@ -177,3 +177,189 @@ pub fn shutdown(stack: &Stack, port: u16, password: &str) -> bool {
     .map(|(ok, _)| ok)
     .unwrap_or(false)
 }
+
+// ---------------------------------------------------------------- Database management
+
+/// Built-in MySQL schemas that must never be dropped from the UI.
+pub const SYSTEM_DATABASES: [&str; 4] = ["information_schema", "mysql", "performance_schema", "sys"];
+
+pub fn is_system_db(name: &str) -> bool {
+    SYSTEM_DATABASES.iter().any(|s| s.eq_ignore_ascii_case(name))
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct DbInfo {
+    pub name: String,
+    pub tables: u64,
+    pub size_mb: f64,
+}
+
+/// Valid MySQL database / user identifier for Nivora's UI (`a-z`, `0-9`, `_`, `-`, max 64 chars).
+pub fn valid_identifier(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 64
+        && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+}
+
+fn base_client(stack: &Stack, port: u16, password: &str) -> std::process::Command {
+    let mut c = hidden(stack.mysql_client());
+    c.args(["--no-defaults", "--protocol=TCP", "-h", "127.0.0.1", "-u", "root"])
+        .arg(format!("--port={port}"))
+        .arg(format!("--password={password}"))
+        .arg("--default-character-set=utf8mb4")
+        .current_dir(&stack.path);
+    c
+}
+
+/// Lists all databases with table counts and on-disk size (MB).
+pub fn list_databases(stack: &Stack, port: u16, password: &str) -> anyhow::Result<Vec<DbInfo>> {
+    let sql = "SELECT s.schema_name, COUNT(t.table_name), \
+               COALESCE(ROUND(SUM(t.data_length + t.index_length) / 1048576, 2), 0) \
+               FROM information_schema.schemata s \
+               LEFT JOIN information_schema.tables t ON t.table_schema = s.schema_name \
+               GROUP BY s.schema_name ORDER BY s.schema_name;";
+    let (ok, out) = run_capture(base_client(stack, port, password).args(["-N", "-B", "-e", sql]))?;
+    if !ok {
+        anyhow::bail!("{}", out.trim());
+    }
+    Ok(parse_db_list(&out))
+}
+
+fn parse_db_list(out: &str) -> Vec<DbInfo> {
+    out.lines()
+        .filter_map(|line| {
+            let mut cols = line.split('\t');
+            let name = cols.next()?.trim().to_string();
+            let tables = cols.next()?.trim().parse().ok()?;
+            let size_mb = cols.next()?.trim().parse().unwrap_or(0.0);
+            if name.is_empty() {
+                return None;
+            }
+            Some(DbInfo { name, tables, size_mb })
+        })
+        .collect()
+}
+
+/// `CREATE DATABASE` (utf8mb4) and optionally a dedicated user with full rights on it.
+pub fn create_database(
+    stack: &Stack,
+    port: u16,
+    password: &str,
+    name: &str,
+    user: Option<(&str, &str)>,
+) -> anyhow::Result<()> {
+    if !valid_identifier(name) {
+        anyhow::bail!("Invalid database name '{name}' (use a-z, 0-9, _ or -)");
+    }
+    let mut sql = format!(
+        "CREATE DATABASE IF NOT EXISTS `{name}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
+    );
+    if let Some((u, p)) = user {
+        if !valid_identifier(u) || u.len() > 32 {
+            anyhow::bail!("Invalid user name '{u}' (use a-z, 0-9, _ or -, max 32 chars)");
+        }
+        if u.eq_ignore_ascii_case("root") {
+            anyhow::bail!("Choose a user name other than 'root'.");
+        }
+        let p = sql_escape(p);
+        for host in ["localhost", "127.0.0.1", "%"] {
+            sql.push_str(&format!(
+                " CREATE USER IF NOT EXISTS '{u}'@'{host}' IDENTIFIED BY '{p}';\
+                  ALTER USER '{u}'@'{host}' IDENTIFIED BY '{p}';\
+                  GRANT ALL PRIVILEGES ON `{name}`.* TO '{u}'@'{host}';"
+            ));
+        }
+        sql.push_str(" FLUSH PRIVILEGES;");
+    }
+    run_sql(stack, port, password, &sql).map(|_| ())
+}
+
+/// `DROP DATABASE` (system schemas are refused).
+pub fn drop_database(stack: &Stack, port: u16, password: &str, name: &str) -> anyhow::Result<()> {
+    if !valid_identifier(name) || is_system_db(name) {
+        anyhow::bail!("Refusing to drop database '{name}'.");
+    }
+    run_sql(stack, port, password, &format!("DROP DATABASE IF EXISTS `{name}`;")).map(|_| ())
+}
+
+/// Export a database to a `.sql` file via `mysqldump`.
+pub fn export_database(
+    stack: &Stack,
+    port: u16,
+    password: &str,
+    name: &str,
+    dest: &std::path::Path,
+) -> anyhow::Result<()> {
+    if !valid_identifier(name) {
+        anyhow::bail!("Invalid database name '{name}'");
+    }
+    let dump = stack.mysqldump();
+    if !dump.is_file() {
+        anyhow::bail!("mysqldump.exe not found in {}", stack.path.display());
+    }
+    let (ok, out) = run_capture(
+        hidden(dump)
+            .args(["--no-defaults", "--protocol=TCP", "-h", "127.0.0.1", "-u", "root"])
+            .arg(format!("--port={port}"))
+            .arg(format!("--password={password}"))
+            .args([
+                "--default-character-set=utf8mb4",
+                "--single-transaction",
+                "--routines",
+                "--triggers",
+                "--events",
+                "--add-drop-table",
+            ])
+            .arg(format!("--result-file={}", dest.display()))
+            .arg(name)
+            .current_dir(&stack.path),
+    )?;
+    if !ok || !dest.is_file() {
+        anyhow::bail!("mysqldump failed:\n{}", out.trim());
+    }
+    Ok(())
+}
+
+/// Import a `.sql` file into a database (created automatically if missing).
+pub fn import_sql(
+    stack: &Stack,
+    port: u16,
+    password: &str,
+    name: &str,
+    src: &std::path::Path,
+) -> anyhow::Result<()> {
+    create_database(stack, port, password, name, None)?;
+    let file = std::fs::File::open(src)
+        .map_err(|e| anyhow::anyhow!("Cannot open {}: {e}", src.display()))?;
+    let out = base_client(stack, port, password)
+        .arg(name)
+        .stdin(Stdio::from(file))
+        .output()?;
+    if !out.status.success() {
+        anyhow::bail!(
+            "Import failed:\n{}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        );
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn db_list_parsing_and_identifiers() {
+        let out = "information_schema\t79\t0.00\nmywebsite_db\t12\t1.53\nsys\t101\t0.02\n";
+        let list = parse_db_list(out);
+        assert_eq!(list.len(), 3);
+        assert_eq!(list[1].name, "mywebsite_db");
+        assert_eq!(list[1].tables, 12);
+        assert!((list[1].size_mb - 1.53).abs() < 1e-9);
+        assert!(is_system_db("MySQL"));
+        assert!(!is_system_db("mywebsite_db"));
+        assert!(valid_identifier("myproject_db"));
+        assert!(!valid_identifier("bad`name"));
+        assert!(!valid_identifier("drop table;"));
+    }
+}

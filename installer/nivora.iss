@@ -4,7 +4,7 @@
 
 #define MyAppName "Nivora"
 #ifndef MyAppVersion
-  #define MyAppVersion "0.1.0"
+  #define MyAppVersion "0.5.0"
 #endif
 #define MyAppPublisher "i7anStudio"
 #define MyAppURL "https://github.com/i7anStudio/nivora"
@@ -42,6 +42,7 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 Name: "{app}\stacks\apache"
 Name: "{app}\stacks\php"
 Name: "{app}\stacks\mysql"
+Name: "{app}\stacks\python"
 
 [Files]
 Source: "..\target\release\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion

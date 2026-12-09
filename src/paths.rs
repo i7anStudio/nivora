@@ -51,6 +51,12 @@ pub fn mysql_root() -> PathBuf {
 pub fn tmp_dir() -> PathBuf {
     data_dir().join("tmp")
 }
+pub fn portal_dir() -> PathBuf {
+    data_dir().join("portal")
+}
+pub fn server_admin_script() -> PathBuf {
+    data_dir().join("Nivora-Server-Admin-Setup.bat")
+}
 pub fn user_stacks_dir() -> PathBuf {
     data_dir().join("stacks")
 }
@@ -67,9 +73,11 @@ pub fn ensure_dirs() -> std::io::Result<()> {
         certs_dir(),
         mysql_root(),
         tmp_dir(),
+        portal_dir(),
         user_stacks_dir().join("apache"),
         user_stacks_dir().join("php"),
         user_stacks_dir().join("mysql"),
+        user_stacks_dir().join("python"),
     ] {
         std::fs::create_dir_all(d)?;
     }

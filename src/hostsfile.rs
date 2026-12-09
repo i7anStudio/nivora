@@ -27,12 +27,12 @@ pub fn hosts_path() -> PathBuf {
     root.join("System32").join("drivers").join("etc").join("hosts")
 }
 
-/// Names that must resolve to 127.0.0.1 (excluding `localhost`, `*.localhost` which
-/// browsers resolve to 127.0.0.1 natively per RFC 6761, and IP addresses).
+/// Names that should be written to 127.0.0.1 when syncing `hosts` (including automatic
+/// `www.` / bare companions like `www.mywebsite.test` <-> `mywebsite.test`).
 pub fn wanted_names(settings: &Settings) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for h in settings.enabled_hosts() {
-        for n in h.all_names() {
+        for n in settings.effective_host_names(h) {
             let n = n.to_lowercase();
             if n == "localhost"
                 || n.ends_with(".localhost")
@@ -45,6 +45,48 @@ pub fn wanted_names(settings: &Settings) -> Vec<String> {
         }
     }
     out
+}
+
+/// Returns enabled explicit host names (such as `www.mywebsite.test`) that are NOT currently
+/// present in `C:\Windows\System32\drivers\etc\hosts` (which causes `DNS_PROBE_FINISHED_NXDOMAIN`).
+pub fn missing_names(settings: &Settings) -> Vec<String> {
+    let mut explicit: Vec<String> = Vec::new();
+    for h in settings.enabled_hosts() {
+        for n in h.all_names() {
+            let n = n.to_lowercase();
+            if n == "localhost"
+                || n.ends_with(".localhost")
+                || (settings.listen_lan && crate::netinfo::is_single_label_local(&n))
+                || n.parse::<std::net::IpAddr>().is_ok()
+                || explicit.contains(&n)
+            {
+                continue;
+            }
+            explicit.push(n);
+        }
+    }
+    if explicit.is_empty() {
+        return Vec::new();
+    }
+    let current = read_hosts();
+    let mut present = std::collections::HashSet::new();
+    for line in current.lines() {
+        let code = line.split('#').next().unwrap_or("").trim();
+        if code.is_empty() {
+            continue;
+        }
+        let mut parts = code.split_whitespace();
+        let Some(ip) = parts.next() else { continue };
+        if ip == "127.0.0.1" || ip == "::1" || ip == "0.0.0.0" {
+            for host in parts {
+                present.insert(host.to_lowercase());
+            }
+        }
+    }
+    explicit
+        .into_iter()
+        .filter(|n| !present.contains(&n.to_lowercase()))
+        .collect()
 }
 
 pub fn render_block(names: &[String]) -> String {
