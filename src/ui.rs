@@ -2797,9 +2797,19 @@ impl App {
                                 });
                             }
                         });
+                        if d.host.docroot.join(".deps").is_dir() {
+                            ui.colored_label(
+                                pal.green_fg,
+                                tl(
+                                    lang,
+                                    "✔ พบโฟลเดอร์ .deps ในโปรเจกต์ — Nivora จะตั้ง PYTHONPATH=.deps ให้อัตโนมัติ",
+                                    "✔ Detected .deps folder — Nivora automatically adds it to PYTHONPATH",
+                                ),
+                            );
+                        }
                         ui.add(
                             egui::TextEdit::multiline(&mut d.host.python.env_vars)
-                                .hint_text("FLASK_DEBUG=1\nAPP_ENV=local")
+                                .hint_text("PYTHONPATH=.deps (หรือ $env:PYTHONPATH = '.deps')\nFLASK_DEBUG=1")
                                 .desired_rows(2)
                                 .desired_width(f32::INFINITY),
                         );

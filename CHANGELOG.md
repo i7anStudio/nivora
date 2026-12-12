@@ -3,6 +3,15 @@
 All notable changes to **Nivora** will be documented in this file.  
 Format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.1] - 2026-12-12
+
+### Improved
+- **🐍 Enhanced Python `.deps` & Flask Runner (`src/python.rs`, `src/ui.rs`)**:
+  - Automatically detects project-local `.deps` / `deps` / `.lib` dependency folders and adds them to `PYTHONPATH` (with a live detection indicator in the Host editor).
+  - Supports pasting PowerShell environment syntax (e.g. `$env:PYTHONPATH = '.deps'`) as well as `.env` `KEY=VALUE` lines in Environment Variables.
+  - Auto-detects Flask apps in `app.py` (even when `if __name__ == "__main__": app.run()` is present) and runs `python -m flask --app app.py run --host 127.0.0.1 --port <port>`.
+  - Normalizes pasted `python -m flask --app app.py run` / `uvicorn` commands in **Custom** or **Auto** mode by stripping the leading `python` prefix and appending `--host 127.0.0.1 --port <port>`.
+
 ## [0.5.0] - 2026-12-08
 
 ### Added

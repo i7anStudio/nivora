@@ -4,7 +4,7 @@
 
 #define MyAppName "Nivora"
 #ifndef MyAppVersion
-  #define MyAppVersion "0.5.0"
+  #define MyAppVersion "0.5.1"
 #endif
 #define MyAppPublisher "i7anStudio"
 #define MyAppURL "https://github.com/i7anStudio/nivora"

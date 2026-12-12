@@ -109,7 +109,7 @@ pub fn build_args(host: &Host, port: u16) -> Vec<String> {
             ]
         }
         PythonPreset::Flask => {
-            let target = if entry.is_empty() { "app" } else { entry };
+            let target = if entry.is_empty() { "app.py" } else { entry };
             vec![
                 "-m".into(),
                 "flask".into(),
@@ -152,16 +152,58 @@ pub fn build_args(host: &Host, port: u16) -> Vec<String> {
             } else {
                 entry.replace("{port}", &port.to_string())
             };
-            split_args(&expanded)
+            normalize_command_args(split_args(&expanded), port)
         }
     }
+}
+
+fn strip_python_prefix(mut args: Vec<String>) -> Vec<String> {
+    if let Some(first) = args.first() {
+        let lower = first.to_ascii_lowercase();
+        let file_name = Path::new(&lower)
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("");
+        if matches!(file_name, "python" | "python.exe" | "python3" | "python3.exe" | "py" | "py.exe")
+            && args.len() > 1
+        {
+            args.remove(0);
+        }
+    }
+    args
+}
+
+/// Normalizes pasted commands like `python -m flask --app app.py run` and ensures
+/// Flask/Uvicorn commands bind to `127.0.0.1:<port>` so Apache reverse proxy can reach them.
+fn normalize_command_args(raw: Vec<String>, port: u16) -> Vec<String> {
+    let mut args = strip_python_prefix(raw);
+    let has_port_flag = args
+        .iter()
+        .any(|a| a == "--port" || a == "-p" || a.starts_with("--port=") || a == "--server.port");
+    let has_host_flag = args
+        .iter()
+        .any(|a| a == "--host" || a == "-h" || a.starts_with("--host=") || a == "--server.address");
+
+    let is_flask_run = args.windows(2).any(|w| w[0] == "-m" && w[1] == "flask")
+        && args.iter().any(|a| a == "run");
+    let is_uvicorn = args.windows(2).any(|w| w[0] == "-m" && w[1] == "uvicorn");
+
+    if (is_flask_run || is_uvicorn) && !has_host_flag {
+        args.push("--host".into());
+        args.push("127.0.0.1".into());
+    }
+    if (is_flask_run || is_uvicorn) && !has_port_flag {
+        args.push("--port".into());
+        args.push(port.to_string());
+    }
+    args
 }
 
 fn auto_detect_args(docroot: &Path, entry: &str, port: u16) -> Vec<String> {
     if !entry.is_empty() {
         let replaced = entry.replace("{port}", &port.to_string());
         if replaced.contains(' ') || replaced.starts_with('-') {
-            return split_args(&replaced);
+            return normalize_command_args(split_args(&replaced), port);
         }
         if replaced.contains(':') {
             return vec![
@@ -199,12 +241,12 @@ fn auto_detect_args(docroot: &Path, entry: &str, port: u16) -> Vec<String> {
                     port.to_string(),
                 ];
             }
-            if src.contains("Flask(") && !src.contains(".run(") {
+            if src.contains("Flask(") {
                 return vec![
                     "-m".into(),
                     "flask".into(),
                     "--app".into(),
-                    stem.into(),
+                    file.into(),
                     "run".into(),
                     "--host".into(),
                     "127.0.0.1".into(),
@@ -283,22 +325,71 @@ pub fn spawn_app(host: &Host, python_exe: &Path, port: u16) -> anyhow::Result<Ch
         }
     }
 
-    for line in host.python.env_vars.lines() {
-        let t = line.trim();
-        if t.is_empty() || t.starts_with('#') {
-            continue;
+    let mut pythonpath_parts: Vec<PathBuf> = Vec::new();
+    for folder in [".deps", "deps", ".lib"] {
+        let candidate = host.docroot.join(folder);
+        if candidate.is_dir() {
+            pythonpath_parts.push(candidate);
         }
-        if let Some((k, v)) = t.split_once('=') {
-            let k = k.trim();
-            let v = v.trim().trim_matches('"').trim_matches('\'');
-            if !k.is_empty() {
-                cmd.env(k, v);
+    }
+
+    for (k, v) in parse_env_lines(&host.python.env_vars) {
+        if k.eq_ignore_ascii_case("PYTHONPATH") {
+            for seg in v.split(';').map(str::trim).filter(|s| !s.is_empty()) {
+                let p = PathBuf::from(seg);
+                let resolved = if p.is_absolute() {
+                    p
+                } else {
+                    host.docroot.join(p)
+                };
+                if !pythonpath_parts.contains(&resolved) {
+                    pythonpath_parts.push(resolved);
+                }
             }
+        } else {
+            cmd.env(k, v);
+        }
+    }
+
+    if !pythonpath_parts.is_empty() {
+        if let Some(existing_pp) = std::env::var_os("PYTHONPATH") {
+            for p in std::env::split_paths(&existing_pp) {
+                if !p.as_os_str().is_empty() && !pythonpath_parts.contains(&p) {
+                    pythonpath_parts.push(p);
+                }
+            }
+        }
+        if let Ok(joined) = std::env::join_paths(&pythonpath_parts) {
+            cmd.env("PYTHONPATH", joined);
         }
     }
 
     cmd.spawn()
         .with_context(|| format!("spawning {} {}", python_exe.display(), args.join(" ")))
+}
+
+/// Parses `KEY=VALUE` lines as well as PowerShell `$env:KEY = 'VALUE'` lines.
+pub fn parse_env_lines(raw: &str) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for line in raw.lines() {
+        let mut t = line.trim();
+        if t.is_empty() || t.starts_with('#') {
+            continue;
+        }
+        if let Some(rest) = t.strip_prefix("$env:").or_else(|| t.strip_prefix("$ENV:")) {
+            t = rest.trim();
+        } else if let Some(rest) = t.strip_prefix("set ").or_else(|| t.strip_prefix("SET ")) {
+            t = rest.trim();
+        }
+        if let Some((k, v)) = t.split_once('=') {
+            let k = k.trim();
+            let v = v.trim().trim_matches('"').trim_matches('\'');
+            if !k.is_empty() {
+                out.push((k.to_string(), v.to_string()));
+            }
+        }
+    }
+    out
 }
 
 /// Create `.venv` in `docroot` (if absent) and install `requirements.txt` (or extra packages)
@@ -372,5 +463,55 @@ fn append_to_log(host_name: &str, text: &str) {
         .open(log_path(host_name))
     {
         let _ = writeln!(f, "{}", text.trim());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_powershell_and_dotenv_lines() {
+        let parsed = parse_env_lines(
+            "# comment\n$env:PYTHONPATH = '.deps'\nFLASK_DEBUG=1\nset APP_ENV=\"prod\"\n",
+        );
+        assert_eq!(
+            parsed,
+            vec![
+                ("PYTHONPATH".into(), ".deps".into()),
+                ("FLASK_DEBUG".into(), "1".into()),
+                ("APP_ENV".into(), "prod".into()),
+            ]
+        );
+    }
+
+    #[test]
+    fn normalizes_pasted_flask_command_and_detects_flask() {
+        let mut h = Host::default();
+        h.python.preset = PythonPreset::Custom;
+        h.python.entry = "python -m flask --app app.py run".into();
+        let args = build_args(&h, 5105);
+        assert_eq!(
+            args,
+            vec![
+                "-m", "flask", "--app", "app.py", "run", "--host", "127.0.0.1", "--port", "5105"
+            ]
+        );
+
+        let tmp = std::env::temp_dir().join("nivora_flask_detect_test");
+        let _ = std::fs::create_dir_all(&tmp);
+        std::fs::write(
+            tmp.join("app.py"),
+            "from flask import Flask\napp = Flask(__name__)\nif __name__ == '__main__':\n    app.run()\n",
+        )
+        .unwrap();
+        let detected = auto_detect_args(&tmp, "", 5107);
+        assert_eq!(
+            detected,
+            vec![
+                "-m", "flask", "--app", "app.py", "run", "--host", "127.0.0.1", "--port", "5107"
+            ]
+        );
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 }
