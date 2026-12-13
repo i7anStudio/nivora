@@ -219,25 +219,29 @@ mod e2e_tests {
         }
         let pma_arg = pma_dir.as_deref().map(|d| (d, pool_name.as_str()));
 
-        let conf = apache::generate(
-            &settings,
-            apache_stack,
-            &pools,
-            &host_map,
-            &py_ports,
-            &certs_map,
-            pma_arg,
-            &lan_ips,
-            &lan_ports,
-        )
-        .replace("0.0.0.0:", "127.0.0.1:")
-        .replace(
-            &paths::slash(&paths::run_dir().join("httpd.pid")),
-            &paths::slash(&test_dir.join("httpd.pid")),
-        )
-        .replace(
-            &paths::slash(&paths::run_dir().join("ssl_scache")),
-            &paths::slash(&test_dir.join("ssl_scache")),
+        let conf = format!(
+            "DefaultRuntimeDir \"{}\"\r\n{}",
+            paths::slash(&test_dir),
+            apache::generate(
+                &settings,
+                apache_stack,
+                &pools,
+                &host_map,
+                &py_ports,
+                &certs_map,
+                pma_arg,
+                &lan_ips,
+                &lan_ports,
+            )
+            .replace("0.0.0.0:", "127.0.0.1:")
+            .replace(
+                &paths::slash(&paths::run_dir().join("httpd.pid")),
+                &paths::slash(&test_dir.join("httpd.pid")),
+            )
+            .replace(
+                &paths::slash(&paths::run_dir().join("ssl_scache")),
+                &paths::slash(&test_dir.join("ssl_scache")),
+            )
         );
         let conf_file = test_dir.join("httpd.conf");
         std::fs::write(&conf_file, conf).unwrap();
@@ -418,7 +422,7 @@ mod e2e_tests {
             &ps1_download[..ps1_download.len().min(400)]
         );
 
-        // 6. Verify managed Python web project over HTTPS (`https://myproject.test/xxxxx/data.json`)
+        // 6. Verify managed Python web project over HTTPS (`https://myproject.test/xxxxx/data.json` AND HTML `/`)
         if py_child.is_some() {
             let (ok_py, py_https) = process::run_capture(process::hidden(&curl).args([
                 "-sS",
@@ -432,6 +436,20 @@ mod e2e_tests {
             assert!(
                 ok_py && py_https.contains("\"/xxxxx/data.json\"") && py_https.contains("\"https\""),
                 "unexpected Python HTTPS response: {py_https}"
+            );
+
+            let (ok_py_html, py_html) = process::run_capture(process::hidden(&curl).args([
+                "-sS",
+                "--cacert",
+                &ca_str,
+                "--resolve",
+                &format!("myproject.test:{https_port}:127.0.0.1"),
+                &format!("https://myproject.test:{https_port}/xxxxx/"),
+            ]))
+            .unwrap();
+            assert!(
+                ok_py_html && py_html.contains("Python Web Project is running!"),
+                "unexpected Python HTML response: {py_html}"
             );
         }
 

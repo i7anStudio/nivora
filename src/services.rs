@@ -387,17 +387,17 @@ impl Worker {
             }
             Cmd::StartAll => {
                 self.refresh_lan_ips();
+                self.start_mysql_logged();
                 self.start_autostart_python_apps();
                 self.start_apache_logged();
-                self.start_mysql_logged();
             }
             Cmd::StopAll => self.stop_all(),
             Cmd::RestartAll => {
                 self.stop_all();
                 self.refresh_lan_ips();
+                self.start_mysql_logged();
                 self.start_autostart_python_apps();
                 self.start_apache_logged();
-                self.start_mysql_logged();
             }
             Cmd::StartApache => {
                 self.refresh_lan_ips();
@@ -783,7 +783,7 @@ impl Worker {
         job.assign(&child);
         let mut proc = Proc { child, job };
 
-        let deadline = Instant::now() + Duration::from_secs(30);
+        let deadline = Instant::now() + Duration::from_secs(45);
         while !port_bound_loopback(port) {
             if let Ok(Some(st)) = proc.child.try_wait() {
                 let tail = tail_file(&python::log_path(&host.name), 2000);
@@ -793,7 +793,7 @@ impl Worker {
                 proc.job.terminate();
                 let tail = tail_file(&python::log_path(&host.name), 2000);
                 anyhow::bail!(
-                    "Python app '{}' did not bind to 127.0.0.1:{port} within 30s (make sure your app listens on PORT={port}).\n{}",
+                    "Python app '{}' did not bind to 127.0.0.1:{port} within 45s (make sure your app listens on PORT={port}).\n{}",
                     host.name,
                     tail.trim()
                 );

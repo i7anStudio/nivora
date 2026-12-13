@@ -3,6 +3,18 @@
 All notable changes to **Nivora** will be documented in this file.  
 Format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.2] - 2026-12-13
+
+### Added & Fixed
+- **🐍 Multi-Mode & Multi-Port Python Runner (`src/config.rs`, `src/python.rs`, `src/services.rs`, `src/ui.rs`)**:
+  - Added **`Python Script (.venv + python run.py)`** preset alongside `Auto`, `Flask`, `FastAPI`, `Django`, `Streamlit`, and `Custom Command`.
+  - Auto-detects `run.py` (preferring `run.py` over Nivora's starter template if present) and supports pasted `.venv\Scripts\activate && python run.py` chains.
+  - Starts **MySQL before auto-start Python apps** in `StartAll` / `RestartAll` so database-backed Python apps (`pymysql`, SQLAlchemy) connect immediately on startup, and increased Python startup timeout to 45s.
+  - Passes `FLASK_RUN_PORT`, `FLASK_RUN_HOST`, and `--no-reload` for clean single-process background Flask execution, and validates against duplicate manual Python ports when running multiple Python apps simultaneously.
+- **🔧 Apache Python Proxy & Starter Template Fixes (`src/apache.rs`, `src/sites.rs`)**:
+  - Added `disablereuse=On`, `SetEnv proxy-initial-not-pooled 1`, and `SetEnv proxy-nokeepalive 1` on Python `ProxyPass` directives to prevent `502 Proxy Error: Error reading from remote server` on Windows.
+  - Fixed CSS brace escaping inside `starter_python_app` f-string in `src/sites.rs` (`NameError: name 'font' is not defined` on `GET /`).
+
 ## [0.5.1] - 2026-12-12
 
 ### Improved

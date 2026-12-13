@@ -96,6 +96,18 @@ pub fn build_args(host: &Host, port: u16) -> Vec<String> {
     let entry = host.python.entry.trim();
     match host.python.preset {
         PythonPreset::Auto => auto_detect_args(&host.docroot, entry, port),
+        PythonPreset::Script => {
+            let expanded = if entry.is_empty() {
+                if host.docroot.join("run.py").is_file() {
+                    "run.py".to_string()
+                } else {
+                    "app.py".to_string()
+                }
+            } else {
+                entry.replace("{port}", &port.to_string())
+            };
+            normalize_command_args(split_args(&expanded), port)
+        }
         PythonPreset::FastApi => {
             let target = if entry.is_empty() { "main:app" } else { entry };
             vec![
@@ -120,6 +132,7 @@ pub fn build_args(host: &Host, port: u16) -> Vec<String> {
                 "127.0.0.1".into(),
                 "--port".into(),
                 port.to_string(),
+                "--no-reload".into(),
             ]
         }
         PythonPreset::Django => {
@@ -157,7 +170,16 @@ pub fn build_args(host: &Host, port: u16) -> Vec<String> {
     }
 }
 
+/// Strips optional `.venv\Scripts\activate &&` and leading `python` / `py` executable names
+/// when a user pastes a full cmd/PowerShell snippet like `.venv\Scripts\activate && python run.py`.
 fn strip_python_prefix(mut args: Vec<String>) -> Vec<String> {
+    // Drop leading activation step if chained with `&&` or `;`
+    if let Some(sep_idx) = args.iter().position(|a| a == "&&" || a == ";") {
+        let head = args[..sep_idx].join(" ").to_ascii_lowercase();
+        if head.contains("activate") {
+            args.drain(..=sep_idx);
+        }
+    }
     if let Some(first) = args.first() {
         let lower = first.to_ascii_lowercase();
         let file_name = Path::new(&lower)
@@ -196,6 +218,9 @@ fn normalize_command_args(raw: Vec<String>, port: u16) -> Vec<String> {
         args.push("--port".into());
         args.push(port.to_string());
     }
+    if is_flask_run && !args.iter().any(|a| a == "--reload" || a == "--no-reload") {
+        args.push("--no-reload".into());
+    }
     args
 }
 
@@ -230,6 +255,14 @@ fn auto_detect_args(docroot: &Path, entry: &str, port: u16) -> Vec<String> {
     for (stem, file) in [("main", "main.py"), ("app", "app.py")] {
         let p = docroot.join(file);
         if let Ok(src) = std::fs::read_to_string(&p) {
+            // If `app.py` is just Nivora's auto-generated starter template and `run.py` exists,
+            // run the user's `run.py` instead!
+            if file == "app.py"
+                && src.starts_with("# Starter Python web app created by Nivora")
+                && docroot.join("run.py").is_file()
+            {
+                return vec!["run.py".into()];
+            }
             if src.contains("FastAPI(") || src.contains("Starlette(") {
                 return vec![
                     "-m".into(),
@@ -256,6 +289,9 @@ fn auto_detect_args(docroot: &Path, entry: &str, port: u16) -> Vec<String> {
             }
             return vec![file.into()];
         }
+    }
+    if docroot.join("run.py").is_file() {
+        return vec!["run.py".into()];
     }
     vec!["app.py".into()]
 }
@@ -311,6 +347,8 @@ pub fn spawn_app(host: &Host, python_exe: &Path, port: u16) -> anyhow::Result<Ch
         .env("PATH", new_path)
         .env("PORT", port.to_string())
         .env("HOST", "127.0.0.1")
+        .env("FLASK_RUN_PORT", port.to_string())
+        .env("FLASK_RUN_HOST", "127.0.0.1")
         .env("NIVORA_HOST", &host.name)
         .env("NIVORA_MOUNT_PATH", &mount)
         .env("PYTHONUNBUFFERED", "1")
@@ -494,7 +532,16 @@ mod tests {
         assert_eq!(
             args,
             vec![
-                "-m", "flask", "--app", "app.py", "run", "--host", "127.0.0.1", "--port", "5105"
+                "-m",
+                "flask",
+                "--app",
+                "app.py",
+                "run",
+                "--host",
+                "127.0.0.1",
+                "--port",
+                "5105",
+                "--no-reload"
             ]
         );
 
@@ -512,6 +559,26 @@ mod tests {
                 "-m", "flask", "--app", "app.py", "run", "--host", "127.0.0.1", "--port", "5107"
             ]
         );
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn supports_script_preset_and_activate_chain() {
+        let mut h = Host::default();
+        h.python.preset = PythonPreset::Custom;
+        h.python.entry = r".venv\Scripts\activate && python run.py".into();
+        assert_eq!(build_args(&h, 5109), vec!["run.py"]);
+
+        let tmp = std::env::temp_dir().join("nivora_run_py_test");
+        let _ = std::fs::create_dir_all(&tmp);
+        std::fs::write(tmp.join("run.py"), "print('ok')\n").unwrap();
+        let mut h2 = Host::default();
+        h2.docroot = tmp.clone();
+        h2.python.preset = PythonPreset::Script;
+        assert_eq!(build_args(&h2, 5110), vec!["run.py"]);
+
+        h2.python.preset = PythonPreset::Auto;
+        assert_eq!(build_args(&h2, 5111), vec!["run.py"]);
         let _ = std::fs::remove_dir_all(&tmp);
     }
 }

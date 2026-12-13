@@ -545,6 +545,8 @@ fn write_vhost(
         let mount = python::normalize_mount_path(&h.python.mount_path);
         let proto = if ssl.is_some() { "https" } else { "http" };
         let _ = writeln!(c, "    ProxyPreserveHost On");
+        let _ = writeln!(c, "    SetEnv proxy-initial-not-pooled 1");
+        let _ = writeln!(c, "    SetEnv proxy-nokeepalive 1");
         if has_headers {
             let _ = writeln!(c, "    RequestHeader set X-Forwarded-Proto \"{proto}\"");
             let _ = writeln!(c, "    RequestHeader set X-Forwarded-Port \"{port}\"");
@@ -558,7 +560,7 @@ fn write_vhost(
         if mount == "/" {
             let _ = writeln!(
                 c,
-                "    ProxyPass \"/\" \"http://127.0.0.1:{py_port}/\" upgrade=websocket retry=0 timeout=300"
+                "    ProxyPass \"/\" \"http://127.0.0.1:{py_port}/\" upgrade=websocket disablereuse=On retry=0 timeout=300"
             );
             let _ = writeln!(c, "    ProxyPassReverse \"/\" \"http://127.0.0.1:{py_port}/\"");
         } else {
@@ -571,7 +573,7 @@ fn write_vhost(
             if h.python.strip_prefix {
                 let _ = writeln!(
                     c,
-                    "    ProxyPass \"{mount}/\" \"http://127.0.0.1:{py_port}/\" upgrade=websocket retry=0 timeout=300"
+                    "    ProxyPass \"{mount}/\" \"http://127.0.0.1:{py_port}/\" upgrade=websocket disablereuse=On retry=0 timeout=300"
                 );
                 let _ = writeln!(
                     c,
@@ -579,7 +581,7 @@ fn write_vhost(
                 );
                 let _ = writeln!(
                     c,
-                    "    ProxyPass \"{mount}\" \"http://127.0.0.1:{py_port}/\" upgrade=websocket retry=0 timeout=300"
+                    "    ProxyPass \"{mount}\" \"http://127.0.0.1:{py_port}/\" upgrade=websocket disablereuse=On retry=0 timeout=300"
                 );
                 let _ = writeln!(
                     c,
@@ -588,7 +590,7 @@ fn write_vhost(
             } else {
                 let _ = writeln!(
                     c,
-                    "    ProxyPass \"{mount}\" \"http://127.0.0.1:{py_port}{mount}\" upgrade=websocket retry=0 timeout=300"
+                    "    ProxyPass \"{mount}\" \"http://127.0.0.1:{py_port}{mount}\" upgrade=websocket disablereuse=On retry=0 timeout=300"
                 );
                 let _ = writeln!(
                     c,

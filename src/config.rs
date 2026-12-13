@@ -42,6 +42,7 @@ pub enum HostKind {
 pub enum PythonPreset {
     #[default]
     Auto,
+    Script,
     FastApi,
     Flask,
     Django,
@@ -52,12 +53,13 @@ pub enum PythonPreset {
 impl PythonPreset {
     pub fn label(self) -> &'static str {
         match self {
-            PythonPreset::Auto => "Auto (ตรวจจับอัตโนมัติ / app.py)",
-            PythonPreset::FastApi => "FastAPI / Uvicorn",
-            PythonPreset::Flask => "Flask",
-            PythonPreset::Django => "Django (manage.py)",
-            PythonPreset::Streamlit => "Streamlit",
-            PythonPreset::Custom => "Custom Command",
+            PythonPreset::Auto => "Auto (ตรวจจับอัตโนมัติ: .venv / .deps / Flask / run.py)",
+            PythonPreset::Script => "Python Script (.venv + python run.py)",
+            PythonPreset::FastApi => "FastAPI / Uvicorn (-m uvicorn main:app)",
+            PythonPreset::Flask => "Flask (-m flask --app app.py run)",
+            PythonPreset::Django => "Django (manage.py runserver)",
+            PythonPreset::Streamlit => "Streamlit (-m streamlit run app.py)",
+            PythonPreset::Custom => "Custom Command (กำหนดคำสั่งเอง / วางจาก cmd, PowerShell)",
         }
     }
 }

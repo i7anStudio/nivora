@@ -2555,12 +2555,13 @@ impl App {
                             ui.label(tl(lang, "เฟรมเวิร์ก / โหมดรัน", "Framework / Mode"));
                             egui::ComboBox::from_id_salt("py_preset")
                                 .selected_text(d.host.python.preset.label())
-                                .width(260.0)
+                                .width(340.0)
                                 .show_ui(ui, |ui| {
                                     for p in [
                                         PythonPreset::Auto,
-                                        PythonPreset::FastApi,
+                                        PythonPreset::Script,
                                         PythonPreset::Flask,
+                                        PythonPreset::FastApi,
                                         PythonPreset::Django,
                                         PythonPreset::Streamlit,
                                         PythonPreset::Custom,
@@ -2572,12 +2573,13 @@ impl App {
 
                             ui.label(tl(lang, "ไฟล์เริ่มต้น / คำสั่ง", "Entry / Command"));
                             let hint = match d.host.python.preset {
-                                PythonPreset::Auto => "เว้นว่างได้ (ตรวจจับ app.py / main.py / manage.py)",
+                                PythonPreset::Auto => "เว้นว่างได้ (ตรวจจับ app.py / run.py / main.py / manage.py)",
+                                PythonPreset::Script => "run.py (หรือ server.py)",
                                 PythonPreset::FastApi => "main:app หรือ api:app",
-                                PythonPreset::Flask => "app หรือ run.py",
+                                PythonPreset::Flask => "app.py",
                                 PythonPreset::Django => "manage.py",
                                 PythonPreset::Streamlit => "app.py",
-                                PythonPreset::Custom => "app.py --port {port}",
+                                PythonPreset::Custom => "python -m flask --app app.py run หรือ .venv\\Scripts\\activate && python run.py",
                             };
                             ui.add(
                                 egui::TextEdit::singleline(&mut d.host.python.entry)
@@ -2619,7 +2621,15 @@ impl App {
                             ui.label(tl(lang, "พอร์ตภายใน & ออโต้รัน", "Internal port & Auto-start"));
                             ui.horizontal(|ui| {
                                 ui.add(egui::DragValue::new(&mut d.host.python.port).range(0..=65535));
-                                ui.label(RichText::new("(0 = Auto)").color(pal.muted).size(11.5));
+                                ui.label(
+                                    RichText::new(tl(
+                                        lang,
+                                        "(0 = แยกพอร์ตอัตโนมัติ :5100+ รันหลายตัวพร้อมกันได้)",
+                                        "(0 = Auto-assign unique port :5100+)",
+                                    ))
+                                    .color(pal.muted)
+                                    .size(11.5),
+                                );
                                 ui.checkbox(
                                     &mut d.host.python.auto_start,
                                     tl(lang, "รันอัตโนมัติพร้อมเซิร์ฟเวอร์", "Auto-start with servers"),
@@ -2797,6 +2807,16 @@ impl App {
                                 });
                             }
                         });
+                        if python::find_project_venv(&d.host.docroot).is_some() {
+                            ui.colored_label(
+                                pal.green_fg,
+                                tl(
+                                    lang,
+                                    "✔ พบ .venv ในโปรเจกต์ — Nivora จะรันผ่าน .venv\\Scripts\\python.exe อัตโนมัติ (เทียบเท่า .venv\\Scripts\\activate)",
+                                    "✔ Detected .venv — Nivora activates and runs .venv\\Scripts\\python.exe automatically",
+                                ),
+                            );
+                        }
                         if d.host.docroot.join(".deps").is_dir() {
                             ui.colored_label(
                                 pal.green_fg,
@@ -2943,6 +2963,18 @@ impl App {
                         self.tr("ถูกใช้งานโดยลิงก์อื่นแล้ว", "is already used by another host.")
                     ));
                 }
+            }
+            if d.host.is_python()
+                && d.host.python.port != 0
+                && other.is_python()
+                && other.python.port == d.host.python.port
+            {
+                return Err(format!(
+                    "{} {} ({})",
+                    self.tr("พอร์ต Python", "Python port"),
+                    d.host.python.port,
+                    other.name
+                ));
             }
         }
         Ok(())

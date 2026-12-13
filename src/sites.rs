@@ -17,7 +17,7 @@ pub fn create_site_folder(dir: &Path, host: &str) -> std::io::Result<()> {
 /// (only if no `app.py`, `main.py`, or `manage.py` exists yet).
 pub fn create_python_site_folder(dir: &Path, host: &str) -> std::io::Result<()> {
     std::fs::create_dir_all(dir)?;
-    let has_entry = ["app.py", "main.py", "manage.py", "wsgi.py", "asgi.py"]
+    let has_entry = ["app.py", "run.py", "main.py", "manage.py", "server.py", "wsgi.py", "asgi.py"]
         .iter()
         .any(|f| dir.join(f).exists());
     if !has_entry {
@@ -122,13 +122,13 @@ class Handler(BaseHTTPRequestHandler):
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{safe_host}} (Python) - Nivora</title>
 <style>
-  body {{ font-family: system-ui, "Segoe UI", Tahoma, sans-serif; background: #0f172a; color: #e2e8f0; margin: 0; }}
-  main {{ max-width: 780px; margin: 7vh auto; padding: 32px; background: #1e293b; border-radius: 16px; }}
-  h1 {{ margin-top: 0; color: #facc15; }}
-  code, pre {{ background: #0f172a; padding: 3px 8px; border-radius: 6px; }}
-  .ok {{ color: #4ade80; }}
-  a {{ color: #38bdf8; }}
-  li {{ margin: 6px 0; }}
+  body {{{{ font-family: system-ui, "Segoe UI", Tahoma, sans-serif; background: #0f172a; color: #e2e8f0; margin: 0; }}}}
+  main {{{{ max-width: 780px; margin: 7vh auto; padding: 32px; background: #1e293b; border-radius: 16px; }}}}
+  h1 {{{{ margin-top: 0; color: #facc15; }}}}
+  code, pre {{{{ background: #0f172a; padding: 3px 8px; border-radius: 6px; }}}}
+  .ok {{{{ color: #4ade80; }}}}
+  a {{{{ color: #38bdf8; }}}}
+  li {{{{ margin: 6px 0; }}}}
 </style>
 </head>
 <body>
