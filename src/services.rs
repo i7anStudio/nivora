@@ -1061,7 +1061,20 @@ impl Worker {
         let mut lan_ports = HashMap::new();
         if self.settings.listen_lan {
             let wanted = self.settings.configured_lan_ports();
-            let mut used = vec![self.settings.http_port, self.settings.https_port, self.settings.mysql_port];
+            let mut used = vec![
+                self.settings.http_port,
+                self.settings.https_port,
+                self.settings.mysql_port,
+                47_831,
+            ];
+            for h in self.settings.enabled_hosts() {
+                if h.is_python() {
+                    let py_p = self.settings.effective_python_port(&h.name);
+                    if !used.contains(&py_p) {
+                        used.push(py_p);
+                    }
+                }
+            }
             let mut ordered: Vec<&Host> = self.settings.enabled_hosts().collect();
             ordered.sort_by_key(|h| if h.name == "localhost" { 1 } else { 0 });
             for h in ordered {

@@ -396,6 +396,14 @@ impl Settings {
         }
         let mut reserved = vec![self.http_port, self.https_port, self.mysql_port, 47_831];
         for h in self.enabled_hosts() {
+            if h.is_python() {
+                let py_p = self.effective_python_port(&h.name);
+                if !reserved.contains(&py_p) {
+                    reserved.push(py_p);
+                }
+            }
+        }
+        for h in self.enabled_hosts() {
             if h.lan_port != 0 && !reserved.contains(&h.lan_port) {
                 reserved.push(h.lan_port);
                 map.insert(h.name.clone(), h.lan_port);
