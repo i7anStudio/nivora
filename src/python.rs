@@ -91,22 +91,92 @@ pub fn normalize_mount_path(raw: &str) -> String {
     }
 }
 
+/// Extracts any inline PowerShell/cmd env prefixes (e.g. `$env:PYTHONPATH = '.deps' python -m flask ...`)
+/// from an `entry` string, returning `(env_pairs, remaining_tokens)`.
+pub fn extract_inline_envs_and_tokens(raw: &str) -> (Vec<(String, String)>, Vec<String>) {
+    let mut envs = Vec::new();
+    let mut tokens = split_args(raw);
+
+    loop {
+        if tokens.is_empty() {
+            break;
+        }
+        // Drop leading separators like `;` or `&&`
+        if matches!(tokens[0].as_str(), ";" | "&&") {
+            tokens.remove(0);
+            continue;
+        }
+        let first_lower = tokens[0].to_ascii_lowercase();
+        // Pattern 1: `$env:KEY = VALUE` (3 tokens) or `$env:KEY=VALUE` (1 token)
+        if let Some(key_part) = tokens[0]
+            .strip_prefix("$env:")
+            .or_else(|| tokens[0].strip_prefix("$ENV:"))
+        {
+            if let Some((k, v)) = key_part.split_once('=') {
+                let k = k.trim();
+                let v = v.trim().trim_end_matches(';');
+                if !k.is_empty() {
+                    envs.push((k.to_string(), v.to_string()));
+                }
+                tokens.remove(0);
+                continue;
+            } else if tokens.get(1).map(|s| s == "=").unwrap_or(false) && tokens.len() >= 3 {
+                let k = key_part.trim();
+                let v = tokens[2].trim().trim_end_matches(';');
+                if !k.is_empty() {
+                    envs.push((k.to_string(), v.to_string()));
+                }
+                tokens.drain(..3);
+                continue;
+            }
+        }
+        // Pattern 2: `set KEY=VALUE`
+        if first_lower == "set" && tokens.len() >= 2 {
+            if let Some((k, v)) = tokens[1].split_once('=') {
+                let k = k.trim();
+                let v = v.trim().trim_end_matches(';');
+                if !k.is_empty() {
+                    envs.push((k.to_string(), v.to_string()));
+                }
+                tokens.drain(..2);
+                continue;
+            }
+        }
+        // Pattern 3: `KEY=VALUE` (POSIX / dotenv inline prefix, not a `-flag=val`)
+        if !tokens[0].starts_with('-') && tokens[0].contains('=') {
+            if let Some((k, v)) = tokens[0].split_once('=') {
+                let k = k.trim();
+                if !k.is_empty() && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+                    envs.push((k.to_string(), v.trim().trim_end_matches(';').to_string()));
+                    tokens.remove(0);
+                    continue;
+                }
+            }
+        }
+        break;
+    }
+
+    (envs, tokens)
+}
+
 /// Build the CLI argument list passed to `python.exe` for `host` on `127.0.0.1:port`.
 pub fn build_args(host: &Host, port: u16) -> Vec<String> {
     let entry = host.python.entry.trim();
+    let (_, clean_tokens) = extract_inline_envs_and_tokens(entry);
     match host.python.preset {
         PythonPreset::Auto => auto_detect_args(&host.docroot, entry, port),
         PythonPreset::Script => {
-            let expanded = if entry.is_empty() {
+            let expanded = if clean_tokens.is_empty() {
                 if host.docroot.join("run.py").is_file() {
-                    "run.py".to_string()
+                    vec!["run.py".to_string()]
                 } else {
-                    "app.py".to_string()
+                    vec!["app.py".to_string()]
                 }
             } else {
-                entry.replace("{port}", &port.to_string())
+                split_args(&entry.replace("{port}", &port.to_string()))
             };
-            normalize_command_args(split_args(&expanded), port)
+            let (_, toks) = extract_inline_envs_and_tokens(&expanded.join(" "));
+            normalize_command_args(toks, port)
         }
         PythonPreset::FastApi => {
             let target = if entry.is_empty() { "main:app" } else { entry };
@@ -121,7 +191,16 @@ pub fn build_args(host: &Host, port: u16) -> Vec<String> {
             ]
         }
         PythonPreset::Flask => {
-            let target = if entry.is_empty() { "app.py" } else { entry };
+            if clean_tokens.len() > 1 || clean_tokens.first().map(|s| s.starts_with('-')).unwrap_or(false) {
+                let expanded = entry.replace("{port}", &port.to_string());
+                let (_, toks) = extract_inline_envs_and_tokens(&expanded);
+                return normalize_command_args(toks, port);
+            }
+            let target = clean_tokens
+                .first()
+                .map(String::as_str)
+                .filter(|s| !s.is_empty())
+                .unwrap_or("app.py");
             vec![
                 "-m".into(),
                 "flask".into(),
@@ -160,12 +239,17 @@ pub fn build_args(host: &Host, port: u16) -> Vec<String> {
             ]
         }
         PythonPreset::Custom => {
-            let expanded = if entry.is_empty() {
-                "app.py".to_string()
+            if entry.is_empty() {
+                vec!["app.py".to_string()]
             } else {
-                entry.replace("{port}", &port.to_string())
-            };
-            normalize_command_args(split_args(&expanded), port)
+                let expanded = entry.replace("{port}", &port.to_string());
+                let (_, toks) = extract_inline_envs_and_tokens(&expanded);
+                if toks.is_empty() {
+                    vec!["app.py".to_string()]
+                } else {
+                    normalize_command_args(toks, port)
+                }
+            }
         }
     }
 }
@@ -227,21 +311,24 @@ fn normalize_command_args(raw: Vec<String>, port: u16) -> Vec<String> {
 fn auto_detect_args(docroot: &Path, entry: &str, port: u16) -> Vec<String> {
     if !entry.is_empty() {
         let replaced = entry.replace("{port}", &port.to_string());
-        if replaced.contains(' ') || replaced.starts_with('-') {
-            return normalize_command_args(split_args(&replaced), port);
+        let (_, toks) = extract_inline_envs_and_tokens(&replaced);
+        if toks.len() > 1 || toks.first().map(|s| s.starts_with('-')).unwrap_or(false) {
+            return normalize_command_args(toks, port);
         }
-        if replaced.contains(':') {
-            return vec![
-                "-m".into(),
-                "uvicorn".into(),
-                replaced,
-                "--host".into(),
-                "127.0.0.1".into(),
-                "--port".into(),
-                port.to_string(),
-            ];
+        if let Some(single) = toks.into_iter().next() {
+            if single.contains(':') {
+                return vec![
+                    "-m".into(),
+                    "uvicorn".into(),
+                    single,
+                    "--host".into(),
+                    "127.0.0.1".into(),
+                    "--port".into(),
+                    port.to_string(),
+                ];
+            }
+            return vec![single];
         }
-        return vec![replaced];
     }
 
     if docroot.join("manage.py").is_file() {
@@ -371,7 +458,11 @@ pub fn spawn_app(host: &Host, python_exe: &Path, port: u16) -> anyhow::Result<Ch
         }
     }
 
-    for (k, v) in parse_env_lines(&host.python.env_vars) {
+    let (inline_envs, _) = extract_inline_envs_and_tokens(&host.python.entry);
+    for (k, v) in inline_envs
+        .into_iter()
+        .chain(parse_env_lines(&host.python.env_vars))
+    {
         if k.eq_ignore_ascii_case("PYTHONPATH") {
             for seg in v.split(';').map(str::trim).filter(|s| !s.is_empty()) {
                 let p = PathBuf::from(seg);
@@ -580,5 +671,26 @@ mod tests {
         h2.python.preset = PythonPreset::Auto;
         assert_eq!(build_args(&h2, 5111), vec!["run.py"]);
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn extracts_inline_powershell_env_and_flask_preset_command() {
+        let mut h = Host::default();
+        h.python.preset = PythonPreset::Custom;
+        h.python.entry = "$env:PYTHONPATH = '.deps' python -m flask --app app.py run".into();
+        let (envs, _) = extract_inline_envs_and_tokens(&h.python.entry);
+        assert_eq!(envs, vec![("PYTHONPATH".into(), ".deps".into())]);
+        assert_eq!(
+            build_args(&h, 5000),
+            vec!["-m", "flask", "--app", "app.py", "run", "--host", "127.0.0.1", "--port", "5000", "--no-reload"]
+        );
+
+        let mut hf = Host::default();
+        hf.python.preset = PythonPreset::Flask;
+        hf.python.entry = "python -m flask --app app.py run".into();
+        assert_eq!(
+            build_args(&hf, 5001),
+            vec!["-m", "flask", "--app", "app.py", "run", "--host", "127.0.0.1", "--port", "5001", "--no-reload"]
+        );
     }
 }
